@@ -195,14 +195,14 @@ class _CameraScreenState extends State<CameraScreen> {
         final recommendations = (map['recommendations'] as List<dynamic>?)
             ?.map((recommendation) => recommendation.toString())
             .join('\n');
-        final details = recommendations == null || recommendations.isEmpty
+        final treatmentText = recommendations == null || recommendations.isEmpty
             ? ''
-            : '\n$recommendations';
+            : '\n\nTreatment:\n$recommendations';
         final status =
             fungalStatus != null && fungalStatus.toString().isNotEmpty
                 ? '$fungalStatus / $healthStatus'
                 : healthStatus;
-        return '$disease ($status)$details';
+        return '$disease ($status)$treatmentText';
       }
     }
 
