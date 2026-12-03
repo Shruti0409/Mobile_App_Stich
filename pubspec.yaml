@@ -17,8 +17,10 @@ dependencies:
   amplify_api: ^2.6.0
   amplify_auth_cognito: ^2.6.0
   amplify_storage_s3: ^2.6.0
+  aws_signature_v4: ^0.6.13
   image_picker: ^1.1.2
   mobile_scanner: ^5.2.3
+  mqtt_client: ^10.5.1
   path: ^1.9.1
 
 dev_dependencies:

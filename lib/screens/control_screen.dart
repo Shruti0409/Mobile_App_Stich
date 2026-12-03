@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../core/aws_iot_service.dart';
 import '../core/plant_presets.dart';
 
 class ControlScreen extends StatefulWidget {
@@ -16,6 +20,12 @@ class ControlScreen extends StatefulWidget {
 }
 
 class _ControlScreenState extends State<ControlScreen> {
+  final AwsIotService _iot = AwsIotService();
+  StreamSubscription<String>? _telemetrySubscription;
+  bool _isConnecting = false;
+  String? _connectionError;
+  String? _latestMessage;
+
   bool _waterPumps = true;
   double _waterPumpsIntensity = 0.85;
 
@@ -34,6 +44,51 @@ class _ControlScreenState extends State<ControlScreen> {
   void initState() {
     super.initState();
     _loadPreset();
+    _iot.isConnected.addListener(_handleConnectionChange);
+    _telemetrySubscription = _iot.messages.listen((payload) {
+      if (mounted) {
+        setState(() => _latestMessage = payload);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _connectToAws());
+  }
+
+  @override
+  void dispose() {
+    _iot.isConnected.removeListener(_handleConnectionChange);
+    unawaited(_telemetrySubscription?.cancel());
+    unawaited(_iot.dispose());
+    super.dispose();
+  }
+
+  void _handleConnectionChange() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _connectToAws() async {
+    if (_isConnecting || _iot.isConnected.value) return;
+    setState(() {
+      _isConnecting = true;
+      _connectionError = null;
+    });
+    try {
+      await _iot.connect();
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() => _connectionError = error.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _isConnecting = false);
+    }
+  }
+
+  void _publishTestTelemetry() {
+    try {
+      _iot.publishTestTelemetry();
+      if (mounted) setState(() => _connectionError = null);
+    } on AwsIotException catch (error) {
+      if (mounted) setState(() => _connectionError = error.message);
+    }
   }
 
   @override
@@ -149,6 +204,8 @@ class _ControlScreenState extends State<ControlScreen> {
               ],
             ),
             const SizedBox(height: 32),
+            _buildAwsIotStatus(colorScheme),
+            const SizedBox(height: 24),
             _buildSwitchCard(
               title: 'Water Pumps',
               subtitle: preset.waterPumpsStatus,
@@ -223,6 +280,79 @@ class _ControlScreenState extends State<ControlScreen> {
             _buildSliderCard(colorScheme),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildAwsIotStatus(ColorScheme colorScheme) {
+    final connected = _iot.isConnected.value;
+    final statusColor = connected ? Colors.green : colorScheme.error;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                connected ? Icons.cloud_done_outlined : Icons.cloud_off,
+                color: statusColor,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  connected
+                      ? 'AWS IoT connected'
+                      : _isConnecting
+                          ? 'Connecting to AWS IoT...'
+                          : 'AWS IoT disconnected',
+                  style: TextStyle(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (!connected)
+                TextButton(
+                  onPressed: _isConnecting ? null : _connectToAws,
+                  child: Text(_isConnecting ? 'Please wait' : 'Connect'),
+                ),
+            ],
+          ),
+          if (_connectionError case final error?) ...[
+            const SizedBox(height: 8),
+            Text(
+              error,
+              style: TextStyle(color: colorScheme.error, fontSize: 12),
+            ),
+          ],
+          if (connected) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _publishTestTelemetry,
+                icon: const Icon(Icons.send_outlined),
+                label: const Text('Send test telemetry'),
+              ),
+            ),
+          ],
+          if (_latestMessage case final message?) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Latest command received: $message',
+              style: TextStyle(
+                color: colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
